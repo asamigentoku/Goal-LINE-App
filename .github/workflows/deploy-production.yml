@@ -1,0 +1,71 @@
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    environment: production
+    runs-on: ubuntu-latest
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_sql_admin_password: ${{ secrets.SQL_ADMIN_PASSWORD }}
+      TF_VAR_line_channel_secret: ${{ secrets.LINE_CHANNEL_SECRET }}
+      TF_VAR_line_channel_access_token: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+      TF_VAR_gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+      TF_VAR_youtube_api_key: ${{ secrets.YOUTUBE_API_KEY }}
+      TF_VAR_base_url: ${{ vars.BASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform init
+        run: >-
+          terraform -chdir=infra/terraform init
+          -backend-config="resource_group_name=${{ secrets.TF_STATE_RESOURCE_GROUP }}"
+          -backend-config="storage_account_name=${{ secrets.TF_STATE_STORAGE_ACCOUNT }}"
+          -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}"
+          -backend-config="key=goal-line/production.tfstate"
+          -backend-config="use_oidc=true"
+      - name: Terraform apply
+        run: terraform -chdir=infra/terraform apply -auto-approve -var="environment=production"
+      - name: Read registry name
+        id: terraform
+        run: echo "registry=$(terraform -chdir=infra/terraform output -raw container_registry_name)" >> "$GITHUB_OUTPUT"
+      - name: Build and push application images
+        env:
+          REGISTRY: ${{ steps.terraform.outputs.registry }}
+          TAG: ${{ github.sha }}
+        run: |
+          az acr login --name "$REGISTRY"
+          for target in api scheduler worker; do
+            docker build --build-arg "TARGET=$target" -t "$REGISTRY.azurecr.io/goal-line-$target:$TAG" goal-gin
+            docker push "$REGISTRY.azurecr.io/goal-line-$target:$TAG"
+          done
+      - name: Deploy application revisions
+        env:
+          REGISTRY: ${{ steps.terraform.outputs.registry }}
+        run: >-
+          terraform -chdir=infra/terraform apply -auto-approve
+          -var="environment=production"
+          -var="api_image=$REGISTRY.azurecr.io/goal-line-api:${{ github.sha }}"
+          -var="scheduler_image=$REGISTRY.azurecr.io/goal-line-scheduler:${{ github.sha }}"
+          -var="worker_image=$REGISTRY.azurecr.io/goal-line-worker:${{ github.sha }}"

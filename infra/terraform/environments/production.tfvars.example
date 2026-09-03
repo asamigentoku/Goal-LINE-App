@@ -1,0 +1,16 @@
+subscription_id = "00000000-0000-0000-0000-000000000000"
+environment     = "production"
+location        = "japaneast"
+project_name    = "goalline"
+sql_admin_login = "goaladmin"
+
+sql_firewall_rules = {
+  # github_actions = {
+  #   start_ip = "203.0.113.10"
+  #   end_ip   = "203.0.113.10"
+  # }
+}
+
+tags = {
+  owner = "goal-line-team"
+}

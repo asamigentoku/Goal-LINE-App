@@ -1,0 +1,57 @@
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    container_name: goal-line-azurite
+    command:
+      - sh
+      - -c
+      - >-
+        azurite-blob --blobHost 0.0.0.0 --location /data/blob &
+        azurite-queue --queueHost 0.0.0.0 --location /data/queue &
+        wait
+    ports:
+      - "10000:10000"
+      - "10001:10001"
+    volumes:
+      - azurite-data:/data
+    restart: unless-stopped
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    container_name: goal-line-sqlserver
+    ports:
+      - "1433:1433"
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-LocalPassw0rd!}"
+      MSSQL_PID: Developer
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  sqlserver-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    environment:
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-LocalPassw0rd!}"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - >-
+        /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa
+        -P "$${MSSQL_SA_PASSWORD}" -C
+        -Q "IF DB_ID(N'goal_line') IS NULL CREATE DATABASE [goal_line]"
+    restart: "no"
+
+volumes:
+  azurite-data:
+  sqlserver-data:

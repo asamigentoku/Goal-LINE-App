@@ -51,7 +51,7 @@ func (c *YoutubeClient) Search(ctx context.Context, query string, maxResults int
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result youTubeSearchResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {

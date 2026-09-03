@@ -5,12 +5,12 @@ import (
 
 	"example.com/my-gin-app/internal/config"
 	"example.com/my-gin-app/internal/model"
-	"gorm.io/driver/postgres"
+	"gorm.io/driver/sqlserver"
 	"gorm.io/gorm"
 )
 
-func NewPostgresClient(cfg *config.Config) (*gorm.DB, error) {
-	db, err := gorm.Open(postgres.Open(cfg.PostgresUrl), &gorm.Config{})
+func NewSQLServerClient(cfg *config.Config) (*gorm.DB, error) {
+	db, err := gorm.Open(sqlserver.Open(cfg.DatabaseDSN), &gorm.Config{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect database: %w", err)
 	}
@@ -20,5 +20,9 @@ func NewPostgresClient(cfg *config.Config) (*gorm.DB, error) {
 func Migrate(db *gorm.DB) error {
 	return db.AutoMigrate(
 		&model.User{},
+		&model.ReminderSchedule{},
+		&model.Notification{},
+		&model.CheckIn{},
+		&model.Task{},
 	)
 }

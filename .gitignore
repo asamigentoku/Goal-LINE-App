@@ -56,9 +56,10 @@ __pycache__/
 # ---------------------------
 # 環境変数 / シークレット
 # ---------------------------
-.env
-.env.local
-.env.*.local
+# APP_ENVに応じて.env.<env>(.env.production等)も実際に読み込まれるため、
+# .exampleテンプレート以外の.env*は全て無視する。
+.env*
+!.env*.example
 *.pem
 *.key
 secrets.json
@@ -96,3 +97,11 @@ htmlcov/
 *.zip
 *.tar.gz
 *.rar
+
+# Local infrastructure runtime data and Terraform state
+infra/localstack-data/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example

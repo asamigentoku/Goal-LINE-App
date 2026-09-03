@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: goal-gin
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "CIPassw0rd!"
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P $MSSQL_SA_PASSWORD -C -Q 'SELECT 1' || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # database未指定でmaster接続。internal/repositoryの統合テストはSQLSERVER_DSNが
+      # 設定されている時だけ実行される(未設定なら自動的にスキップ)。
+      SQLSERVER_DSN: "sqlserver://sa:CIPassw0rd!@localhost:1433?encrypt=disable"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: goal-gin/go.mod
+          cache-dependency-path: goal-gin/go.sum
+      - name: Verify module files
+        run: go mod tidy -diff
+      - name: Test
+        run: go test -race -cover ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Build executables
+        run: |
+          go build ./cmd/api
+          go build ./cmd/scheduler
+          go build ./cmd/worker
+          go build ./cmd/richmenu
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.4.0
+          working-directory: goal-gin
+
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform format
+        run: terraform -chdir=infra/terraform fmt -check -recursive
+      - name: Terraform validate
+        run: |
+          terraform -chdir=infra/terraform init -backend=false
+          terraform -chdir=infra/terraform validate
+      - name: Validate local Compose
+        run: docker compose -f infra/docker-compose.yml config --quiet
+
+  containers:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [api, scheduler, worker]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: goal-gin
+          push: false
+          build-args: TARGET=${{ matrix.target }}
+          tags: goal-line-${{ matrix.target }}:ci
